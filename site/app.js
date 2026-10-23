@@ -206,7 +206,7 @@
       it.file ? `<a href="${esc(it.file)}" target="_blank" rel="noopener">mp3</a>` : '',
       `<button type="button" class="btn ghost mini icon" data-copy="${esc(it.url)}" title="copy link to this episode" aria-label="copy link">${COPY_ICON}</button>`,
       `<button type="button" class="btn ghost mini icon star${saved ? ' on' : ''}" data-save="${esc(it.slug)}" title="${saved ? 'remove from saved' : 'save this set'}" aria-label="save">${STAR_ICON}</button>`].filter(Boolean).join(' · ');
-    const notes = mode === 'saved' ? notesHtml(it.slug, it.note) : '';
+    const notes = (mode === 'saved' || saved) ? notesHtml(it.slug, mode === 'saved' ? it.note : state.saved[it.slug]?.note || '', undefined, !!it.file) : '';
     return `<li class="item has-art${seen ? ' seen' : ''}" data-id="${esc(it.id)}" data-key="${esc(it.slug)}">
       <label class="seenbox" title="seen"><input type="checkbox"${seen ? ' checked' : ''}></label>
       ${it.art ? `<img class="art" src="${esc(it.art)}" alt="" loading="lazy">` : '<div class="art"></div>'}
@@ -220,8 +220,8 @@
   }
 
   /* ---------- saved sets + notes ---------- */
-  const notesHtml = (key, note = '', ph = 'e.g. 1:31 nice track') => `<div class="notes">
-          <div class="noterow"><button type="button" class="btn ghost mini notebtn" data-notetoggle="${esc(key)}" title="show / hide the notes editor">✎ notes</button><span class="stamps">${stampsHtml(note)}</span></div>
+  const notesHtml = (key, note = '', ph = 'e.g. 1:31 nice track', now = false) => `<div class="notes">
+          <div class="noterow"><button type="button" class="btn ghost mini notebtn" data-notetoggle="${esc(key)}" title="show / hide the notes editor">✎ notes</button>${now ? '<button type="button" class="btn ghost mini" data-stampnow title="add the current playback time to the notes">⏱ now</button>' : ''}<span class="stamps">${stampsHtml(note)}</span></div>
           <textarea class="note" data-note="${esc(key)}" rows="2" spellcheck="false" hidden placeholder="${esc(ph)}">${esc(note)}</textarea>
         </div>`;
   // "1:31 bassy track" -> clickable chip that seeks the row's player; the text after the timestamp (same line) is its label
@@ -262,7 +262,16 @@
     }
     save(LS.saved, state.saved); scheduleSavedPush();
     const on = state.saved[slug].s === 1;
-    $$(`[data-save="${CSS.escape(slug)}"]`).forEach((b) => { b.classList.toggle('on', on); b.title = on ? 'remove from saved' : 'save this'; });
+    $$(`[data-save="${CSS.escape(slug)}"]`).forEach((b) => {
+      b.classList.toggle('on', on); b.title = on ? 'remove from saved' : 'save this';
+      const li = b.closest('.item'); if (!li || li.closest('#rinseSaved, #bcSaved')) return;
+      const box = $('.notes', li);
+      if (!on) { box?.remove(); return; }
+      if (box) return;
+      const isBc = slug.startsWith('bc:');
+      tpl.innerHTML = notesHtml(slug, state.saved[slug].note || '', isBc ? 'e.g. track 2 is nice' : undefined, !isBc && !!$('audio', li));
+      $('.body', li).appendChild(tpl.content.firstElementChild);
+    });
     renderSaved();
   }
   const savedList = () => Object.values(state.saved).filter((r) => r.s === 1 && r.ep && r.ep.kind !== 'bc').sort((a, b) => b.t - a.t)
@@ -284,9 +293,8 @@
     reconcile($('#bcSaved'), bcItems, (r) => bcItem(r, 'saved'));
     $('#bcSavedCount').textContent = bcItems.length || '';
     if (state.ui.bcTab === 'saved') renderBcStatus();
-    const notes = new Map([...items.map((it) => [it.slug, it.note]), ...bcItems.map((r) => [r.key, r.note])]);
-    $$('#rinseSaved textarea.note, #bcSaved textarea.note').forEach((ta) => {   // reused rows: refresh note text unless it is being edited right now
-      const n = notes.get(ta.dataset.note) ?? '';
+    $$('textarea.note').forEach((ta) => {   // reused rows (feed + saved): refresh note text unless it is being edited right now
+      const n = state.saved[ta.dataset.note]?.note ?? '';
       if (document.activeElement !== ta && ta.value !== n) { ta.value = n; $('.stamps', ta.parentElement).innerHTML = stampsHtml(n); }
       if (!ta.hidden) autosize(ta);
     });
@@ -306,6 +314,9 @@
     autosize(ta);
     const slug = ta.dataset.note;
     $('.stamps', ta.parentElement).innerHTML = stampsHtml(ta.value);
+    $$(`textarea.note[data-note="${CSS.escape(slug)}"]`).forEach((o) => {   // the same set may be open in Feed and Saved
+      if (o === ta) return; o.value = ta.value; $('.stamps', o.parentElement).innerHTML = stampsHtml(ta.value);
+    });
     clearTimeout(noteTimers.get(slug));
     noteTimers.set(slug, setTimeout(() => {
       const cur = state.saved[slug]; if (!cur) return;
@@ -430,7 +441,7 @@
       `<button type="button" class="btn ghost mini icon" data-copy="${esc(r.url || '')}" title="copy link to this release" aria-label="copy link">${COPY_ICON}</button>`,
       `<button type="button" class="btn ghost mini icon star${saved ? ' on' : ''}" data-save="${esc(skey)}" title="${saved ? 'remove from saved' : 'save this release'}" aria-label="save">${STAR_ICON}</button>`,
       (!pre || r.streamable) ? '<button type="button" class="btn play" title="play">▶</button>' : ''].filter(Boolean).join(' · ');
-    const notes = mode === 'saved' ? notesHtml(skey, r.note, 'e.g. track 2 is nice') : '';
+    const notes = (mode === 'saved' || saved) ? notesHtml(skey, mode === 'saved' ? r.note : state.saved[skey]?.note || '', 'e.g. track 2 is nice') : '';
     return `<li class="item has-art${seen ? ' seen' : ''}" data-id="${esc(r.id)}" data-item="${esc(r.item_type)}:${esc(r.item_id)}" data-tracks="${r.tracks || 0}" data-key="${esc(r.key || r.id)}">
       <label class="seenbox" title="seen"><input type="checkbox"${seen ? ' checked' : ''}></label>
       ${r.art ? `<img class="art" src="${esc(r.art)}" alt="" loading="lazy">` : '<div class="art"></div>'}
@@ -790,6 +801,15 @@
     else if (t.dataset.save) toggleSave(t.dataset.save);
     else if (t.matches('.subtab[data-rtab]')) { state.ui.rinseTab = t.dataset.rtab; save(LS.ui, state.ui); renderRinseTabs(); }
     else if (t.matches('.stamp')) { const a = $('audio', t.closest('.item')); if (a) { a.currentTime = Number(t.dataset.sec); a.play(); } }
+    else if (t.hasAttribute('data-stampnow')) {
+      const box = t.closest('.notes'), a = $('audio', t.closest('.item')), ta = $('textarea.note', box);
+      if (!a || !a.currentTime) return toast('start the player first');
+      const sec = Math.floor(a.currentTime), h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = String(sec % 60).padStart(2, '0');
+      const stamp = h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+      ta.hidden = false; $('.notebtn', box).classList.add('on');
+      ta.value = (ta.value && !ta.value.endsWith('\n') ? ta.value + '\n' : ta.value) + stamp + ' ';
+      noteInput(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    }
     else if (t.dataset.notetoggle) { const ta = $('textarea.note', t.closest('.notes')); ta.hidden = !ta.hidden; t.classList.toggle('on', !ta.hidden); if (!ta.hidden) { autosize(ta); ta.focus(); } }
     else if (t.dataset.addslug) { toggleShow(t.dataset.addslug, true); $('#showSearch').value = ''; renderShowList(); }
   });
