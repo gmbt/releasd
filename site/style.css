@@ -57,6 +57,7 @@ h2 { margin: 8px 0; font-size: 12.5px; text-transform: uppercase; letter-spacing
 .item.has-art { grid-template-columns: 18px 56px 1fr; }
 .item.seen { opacity: .4; }
 body.hide-seen .item.seen { display: none; }
+body.hide-seen .item.seen.live { display: grid; }  /* keep a playing row visible until it stops */
 .seenbox { padding-top: 2px; cursor: pointer; }
 .seenbox input { margin: 0; }
 .art { width: 56px; height: 56px; border-radius: 4px; object-fit: cover; background: var(--panel); }
